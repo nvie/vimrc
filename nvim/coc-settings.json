@@ -56,9 +56,12 @@
     }
   },
 
-  // Inlay hints are noisy while reading Rust, so they start hidden and are
-  // toggled per buffer with <leader>i.
+  // Inlay hints are noisy while reading Rust and Swift, so they start hidden
+  // and are toggled per buffer with <leader>i.
   "[rust]": {
+    "inlayHint.display": false
+  },
+  "[swift]": {
     "inlayHint.display": false
   },
 
