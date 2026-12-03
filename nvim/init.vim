@@ -329,6 +329,7 @@ nnoremap z2 :set foldlevel=2<cr>
 nnoremap z3 :set foldlevel=3<cr>
 nnoremap z4 :set foldlevel=4<cr>
 nnoremap z5 :set foldlevel=5<cr>
+nnoremap zz :set foldlevel=1<cr>
 " }}}
 
 " Editor layout {{{
