@@ -260,21 +260,67 @@ set foldlevelstart=99           " start out with everything unfolded
 set foldopen=block,hor,insert,jump,mark,percent,quickfix,search,tag,undo
                                 " which commands trigger auto-unfold
 function! MyFoldText()
-    let line = getline(v:foldstart)
-
     let nucolwidth = &fdc + &number * &numberwidth
     let windowwidth = winwidth(0) - nucolwidth - 3
     let foldedlinecount = v:foldend - v:foldstart
 
-    " expand tabs into spaces
-    let onetab = strpart('          ', 0, &tabstop)
-    let line = substitute(line, '\t', onetab, 'g')
+    " A fold that ends on its closing bracket shows it after the ellipsis:
+    " `struct Foo { … }`
+    let closer = matchstr(getline(v:foldend), '^\s*\zs[})\]].*')
+    let room = windowwidth - 4 - len(foldedlinecount) - (empty(closer) ? 0 : strdisplaywidth(closer) + 1)
 
-    let line = strpart(line, 0, windowwidth - 2 -len(foldedlinecount))
-    let fillcharcount = windowwidth - len(line) - len(foldedlinecount) - 4
-    return line . ' …' . repeat(" ",fillcharcount) . foldedlinecount . ' '
+    " The first line in the colours it has unfolded (its syntax groups), as
+    " [text, highlight group] chunks; plain text in the normal text colour
+    let chunks = []
+    let width = 0
+    let col = 1
+    for char in split(getline(v:foldstart), '\zs')
+        let text = char ==# "\t" ? repeat(' ', &tabstop) : char
+        if width + strdisplaywidth(text) > room
+            break
+        endif
+        let group = synIDattr(synIDtrans(synID(v:foldstart, col, 1)), 'name')
+        let group = empty(group) ? 'FoldedText' : group
+        if !empty(chunks) && chunks[-1][1] ==# group
+            let chunks[-1][0] .= text
+        else
+            call add(chunks, [text, group])
+        endif
+        let width += strdisplaywidth(text)
+        let col += len(char)
+    endfor
+
+    call add(chunks, [' …', 'Folded'])
+    if !empty(closer)
+        call add(chunks, [' ' . closer, 'FoldedText'])
+        let width += strdisplaywidth(closer) + 1
+    endif
+    call add(chunks, [repeat(' ', windowwidth - width - 2 - len(foldedlinecount) - 2) . foldedlinecount . ' ', 'Folded'])
+    return chunks
 endfunction
 set foldtext=MyFoldText()
+
+" Folds by indent, from the line that opens a block (a declaration's header,
+" followed by deeper-indented lines) up to and including its closing bracket,
+" so za works on the header and a folded block reads `struct Foo { … }`.
+" A blank line belongs with the deeper of the lines around it: between two
+" members it stays inside their type, between two types outside.
+function! IndentFoldStartingAtHeader(lnum)
+    let line = getline(a:lnum)
+    if line =~ '^\s*$'
+        return max([indent(prevnonblank(a:lnum)), indent(nextnonblank(a:lnum))]) / shiftwidth()
+    endif
+    let this = indent(a:lnum) / shiftwidth()
+    let next = indent(nextnonblank(a:lnum + 1)) / shiftwidth()
+    if next > this
+        " Opens a block (`} else {` closes one and opens the next)
+        return '>' . next
+    elseif line =~ '^\s*[})\]]' && indent(prevnonblank(a:lnum - 1)) / shiftwidth() > this
+        " Closes the block above
+        return '<' . (this + 1)
+    endif
+    return this
+endfunction
 
 " Mappings to easily toggle fold levels
 nnoremap z0 :set foldlevel=0<cr>
@@ -649,6 +695,14 @@ if has("autocmd")
         autocmd filetype typescript setlocal foldmethod=syntax
     augroup end " }}}
 
+    augroup swift_files "{{{
+        au!
+        " swift.vim's syntax only folds comments, not { } blocks; Swift code
+        " is consistently indented, so fold by indent: z0 shows a file's
+        " types, z1 their members, z2 the members' bodies, and so on
+        autocmd filetype swift setlocal foldmethod=expr foldexpr=IndentFoldStartingAtHeader(v:lnum)
+    augroup end " }}}
+
     augroup supervisord_files "{{{
         au!
 
@@ -824,6 +878,11 @@ if has("gui_running")
 endif
 
 colorscheme OceanicNext
+
+" Folded lines: a lighter background than the cursor line, and their text in
+" the normal text colour (MyFoldText colours the rest by syntax)
+highlight Folded guibg=#3d4751
+execute 'highlight FoldedText guifg=' . synIDattr(hlID('Normal'), 'fg#')
 
 " Pulse ------------------------------------------------------------------- {{{
 
